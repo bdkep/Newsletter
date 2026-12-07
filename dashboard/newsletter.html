@@ -1041,7 +1041,7 @@ function stilPrompt(z){
 const hNorm=s=>String(s||'').replace(/[  ]/g,' ').replace(/\s+/g,' ').trim();
 const HTML_BLOCK=new Set(['P','LI','UL','OL','TD','TH','TR','TABLE','TBODY','THEAD','DIV','H1','H2','H3','H4','H5','H6','BLOCKQUOTE','SECTION','ARTICLE','CENTER','BODY','HTML']);
 const HTML_SKIP=new Set(['SCRIPT','STYLE','HEAD','TITLE','NOSCRIPT','IMG','SVG','BR','HR']);
-const HTML_FUSS=/^(Abmelden|Newsletter abbestellen|Sie erhalten diese|Diese E-Mail wurde|Im Browser (ansehen|öffnen)|Impressum|Datenschutz(erklärung)?\b|BdKEP\s*[–-]\s*Bundesverband|Newsletter im Browser|Wenn diese E-Mail|Dieser Newsletter ersetzt)/i;
+const HTML_FUSS=/^(Abmelden|Newsletter abbestellen|Sie erhalten diese|Diese E-Mail wurde|Im Browser (ansehen|öffnen)|Impressum|Datenschutz(erklärung)?\b|BdKEP\s*[–-]\s*Bundesverband|Newsletter im Browser|Wenn diese E-Mail|Dieser Newsletter ersetzt|Fragen oder Themenvorschläge|Bundesverband der Kurier)/i;
 function htmlBloecke(d){
   const items=[];let li=0;
   const flush=buf=>{
@@ -1108,15 +1108,16 @@ function abschnitteAusHtml(src,voll){
   });
   if(!voll)return out;
   const gruss=/^(Liebe|Lieber|Sehr geehrte|Hallo|Guten)/i;
-  const einl=vor.filter(istInhalt).filter(b=>!istKnopf(b)&&(b.t.length>=60||gruss.test(b.t))).map(b=>b.t).join('\n\n');
+  const einl=vor.filter(istInhalt).filter(b=>!b.li&&!istKnopf(b)&&!ueNorm.includes(b.t.toLowerCase())&&(b.t.length>=60||gruss.test(b.t))).map(b=>b.t).join('\n\n');
   return{abschnitte:out,einleitung:einl,titel:hNorm((d.querySelector('h1')||d.querySelector('title')||{}).textContent)};
 }
 
 /* Klartext aus dem HTML-Code eines Archiv-Eintrags: Abschnitte werden ersetzt, Einleitung und Titel nur ergänzt, wenn sie leer sind. `klartextAusHtml` merkt die Auswertung. */
 function klartextPatch(n,html){
   const k=abschnitteAusHtml(html,true);if(!k.abschnitte.length)return null;
-  const p={abschnitte:k.abschnitte.map(({ueberschrift,text,linkText,url})=>({ueberschrift,text,linkText,url})),klartextAusHtml:nowIso()};
-  if(!String(n.einleitung||'').trim()&&k.einleitung)p.einleitung=k.einleitung;
+  const p={abschnitte:k.abschnitte.map(({ueberschrift,text,linkText,url})=>({ueberschrift,text,linkText,url})),klartextAusHtml:nowIso(),klartextVersion:2};
+  const toc=(n.abschnitte||[]).some(a=>a.ueberschrift&&String(n.einleitung||'').includes('\n\n'+a.ueberschrift));/* frühere Auswertung hatte die Liste „Auf einen Blick“ in die Einleitung genommen */
+  if((!String(n.einleitung||'').trim()||toc)&&k.einleitung)p.einleitung=k.einleitung;
   if(!String(n.titel||'').trim()&&k.titel)p.titel=k.titel;
   return p;
 }
@@ -1124,10 +1125,10 @@ function klartextPatch(n,html){
 const klartextLaeuft=new Set();
 async function klartextNachziehen(){
   if(!db||canWrite===false||busy)return;
-  const n=archiv.find(x=>x.html&&!x.klartextAusHtml&&!klartextLaeuft.has(x.id));if(!n)return;
+  const n=archiv.find(x=>x.html&&x.klartextVersion!==2&&!klartextLaeuft.has(x.id));if(!n)return;
   klartextLaeuft.add(n.id);
   const p=klartextPatch(n,n.html);
-  try{await db.doc('archiv/'+n.id).update(p||{klartextAusHtml:nowIso()});if(p)toast('Texte aus dem HTML-Code gelesen: '+(n.name||'Newsletter')+' ('+p.abschnitte.length+' Abschnitte).',5000)}catch(e){}
+  try{await db.doc('archiv/'+n.id).update(p||{klartextAusHtml:nowIso(),klartextVersion:2});if(p)toast('Texte aus dem HTML-Code gelesen: '+(n.name||'Newsletter')+' ('+p.abschnitte.length+' Abschnitte).',5000)}catch(e){}
   klartextNachziehen();
 }
 const abschnitteText=l=>l.map(a=>a.ueberschrift+'\n'+a.text+(a.url?'\n'+(a.linkText?a.linkText+': ':'')+a.url:'')).join('\n---\n');

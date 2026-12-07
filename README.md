@@ -13,6 +13,7 @@ Datenbank-Sammlungen (Artifact-DB):
 - `wuensche`: Wünsche zum Dashboard (text, von, status `offen|ausgearbeitet|geprueft|erledigt|geschlossen`, story, kriterien, erfolgsmass, pruefung, vorgabe, bewaehrt, kommentare, neuFuer, verlauf)
 - `ausgaben`: name, versanddatum (JJJJ-MM-TT), versandzeit (optional), notiz, status (`planung|versendet`), reihenfolge, phase (`themen|einzeltexte|gesamttext|design|gegenlesen|test1|korrektur|test2`), freigabe `{von,am}`, gesamt `{intro, abschnitte[{id,ueberschrift,text,linkText,url,kategorie}]}`, termine `[{titel,von,bis,ort,url}]`
 - `archiv`: bereits versendete Newsletter: name, versanddatum, titel, einleitung, abschnitte (ueberschrift, text, linkText, url), html (versendeter HTML-Code), termine, abbinder, stilvorbild, notiz, quelle (`import|hand|ausgabe`)
+- `quellen`: zusätzlich `archiviert` (true blendet die Quelle aus dem Eingangskorb aus), `archiviertAm`, `archiviertVon`
 - Textbausteine liegen im Dokument der Quelle (`tb`, `tbVersionen`); je Thema außerdem `zeichen` (Zielumfang), `ergaenzung` (ergänzende Angaben), `rueckfragen` (offene Fragen von Claude)
 
 ## Versandplan und Archiv

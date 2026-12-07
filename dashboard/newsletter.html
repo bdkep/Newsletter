@@ -414,7 +414,9 @@ function phaseKnoepfe(a){
 /* Gesamttext (Feld `gesamt` in `ausgaben`): {intro, abschnitte:[{id,ueberschrift,text,linkText,url}], erzeugtAm}. Entsteht aus den Einzeltexten und ist danach unabhängig davon bearbeitbar.
    „Auf einen Blick“ (Inhaltsverzeichnis) wird immer aus den Überschriften der Abschnitte gebildet. */
 const gesamtBauen=(a,intro)=>({intro:intro!==undefined?intro:(a.gesamt&&a.gesamt.intro)||'',erzeugtAm:nowIso(),
-  abschnitte:inAusgabe(a.id).filter(c=>c.tb&&String(c.tb.kurztext||'').trim()).map(c=>({id:c.id,ueberschrift:c.tb.ueberschrift||c.titel||'',text:c.tb.kurztext||'',linkText:c.tb.linkText||'',url:c.url||'',kategorie:c.kategorie||''}))});
+  abschnitte:inAusgabe(a.id).filter(c=>c.tb&&String(c.tb.kurztext||'').trim()).map(c=>({id:c.id,ueberschrift:c.tb.ueberschrift||c.titel||'',text:c.tb.kurztext||'',linkText:c.tb.linkText||'',url:c.url||'',kategorie:c.kategorie||'',tbAm:c.tb.am||''}))});
+/* Einzeltext nach dem Erzeugen geändert? Neue Abschnitte merken sich `tbAm`; ältere werden am Inhalt verglichen. */
+const tbGeaendert=(c,x)=>x.tbAm!==undefined?x.tbAm!==(c.tb.am||''):((c.tb.ueberschrift||c.titel||'')!==x.ueberschrift||(c.tb.kurztext||'')!==x.text);
 const gesamtText=g=>(g.intro?g.intro+'\n\n':'')+'Auf einen Blick\n'+g.abschnitte.map(x=>'- '+x.ueberschrift).join('\n')+'\n\n'+g.abschnitte.map((x,i)=>(i+1)+'. '+x.ueberschrift+'\n'+x.text+(x.url?'\n'+(x.linkText?x.linkText+': ':'')+x.url:'')).join('\n\n');
 function gesamtPanel(a){
   const g=a.gesamt,canAct=canWrite!==false,P='gt.'+a.id+'.';
@@ -428,12 +430,19 @@ function gesamtPanel(a){
   const kf=(i,v)=>{const t=h('input',{type:'text',list:'kat-'+a.id,'aria-label':'Kategorie '+(i+1),placeholder:'Kategorie (Badge), z. B. Umfrage',disabled:canAct?null:true,style:'max-width:280px',oninput:e=>{drafts[P+i+'.k']=e.target.value}});t.value=v||'';return t};
   const ids=new Set(g.abschnitte.map(x=>x.id)),akt=inAusgabe(a.id).filter(c=>c.tb&&String(c.tb.kurztext||'').trim()).map(c=>c.id);
   const abw=akt.length!==g.abschnitte.length||akt.some((id,i)=>!ids.has(id)||g.abschnitte[i].id!==id);
+  const quelle=id=>inAusgabe(a.id).find(c=>c.id===id&&c.tb&&String(c.tb.kurztext||'').trim());
+  const neuerTb=g.abschnitte.filter(x=>{const c=quelle(x.id);return c&&tbGeaendert(c,x)});
+  const ohneKurz=inAusgabe(a.id).filter(c=>!(c.tb&&String(c.tb.kurztext||'').trim()));
+  const uebernehmen=x=>{const c=quelle(x.id);if(!c)return;schreiben(()=>db.doc('ausgaben/'+a.id).update({gesamt:{...g,abschnitte:g.abschnitte.map(y=>y.id!==x.id?y:{...y,ueberschrift:c.tb.ueberschrift||c.titel||'',text:c.tb.kurztext||'',linkText:c.tb.linkText||'',url:c.url||y.url||'',tbAm:c.tb.am||''})}}),'Abschnitt aus dem Einzeltext aktualisiert.').then(ok=>{if(ok)['u','t'].forEach(k=>delete drafts[P+g.abschnitte.indexOf(x)+'.'+k])})};
   return h('div',{class:'tb'},h('h4',{},'Gesamttext'),
     abw?h('div',{class:'warn warn-k'},'Die Einzeltexte oder ihre Reihenfolge haben sich seit dem Erzeugen geändert. „Neu aus Einzeltexten“ übernimmt sie; eigene Änderungen an den Abschnitten gehen dabei verloren, das Intro bleibt.'):null,
+    neuerTb.length?h('div',{class:'warn warn-k'},'Geänderter Einzeltext seit dem Erzeugen: '+neuerTb.map(x=>'„'+(x.ueberschrift||'Ohne Überschrift')+'“').join(', ')+'. Beim jeweiligen Abschnitt „Aus Einzeltext aktualisieren“ wählen.'):null,
+    ohneKurz.length?h('div',{class:'warn warn-k'},'Nicht im Gesamttext, weil der Kurztext fehlt: '+ohneKurz.map(c=>'„'+((c.tb&&c.tb.ueberschrift)||c.titel||'Ohne Titel')+'“').join(', ')+'. Text beim Thema speichern, dann „Neu aus Einzeltexten“.'):null,
     h('label',{class:'feld'},'Intro (Anrede und Überblick)',ta('intro',g.intro,'Intro',110)),
     h('div',{class:'abruf',style:'display:block'},h('b',{},'Auf einen Blick'),h('ul',{style:'margin:6px 0 0;padding-left:18px'},ge.abschnitte.map(x=>h('li',{},x.ueberschrift||'Ohne Überschrift')))),
     ge.abschnitte.map((x,i)=>h('div',{class:'tb'},h('h4',{},(i+1)+'. Abschnitt'),h('label',{class:'feld'},'Kategorie (Badge im Newsletter)',kf(i,x.kategorie)),h('label',{class:'feld'},'Überschrift',ta(i+'.u',x.ueberschrift,'Überschrift '+(i+1),48)),h('label',{class:'feld'},'Text',ta(i+'.t',x.text,'Text '+(i+1),120)),
-      x.url?h('div',{class:'meta'},(x.linkText?'Schaltfläche: '+x.linkText+' · ':'')+x.url):null)),
+      x.url?h('div',{class:'meta'},(x.linkText?'Schaltfläche: '+x.linkText+' · ':'')+x.url):null,
+      canAct&&neuerTb.some(y=>y.id===x.id)?h('div',{class:'knoepfe'},h('button',{class:'btn primary',type:'button',onclick:()=>uebernehmen(x)},'Aus Einzeltext aktualisieren')):null)),
     h('div',{class:'knoepfe'},canAct?h('button',{class:'btn primary',type:'button',onclick:sp},'Gesamttext speichern'):null,
       h('button',{class:'btn',type:'button',onclick:()=>copyText(gesamtText(ge),'Gesamttext')},'Gesamttext kopieren'),
       canAct?h('button',{class:'btn',type:'button',onclick:neu},'Neu aus Einzeltexten'):null));

@@ -281,7 +281,7 @@ function duplizieren(c,ausId){
   const a=ausId&&ausgaben.find(x=>x.id===ausId);
   return schreiben(()=>db.doc('quellen/'+id).set(doc),a?'Als Entwurf in „'+a.name+'“ dupliziert. Freigabe steht noch aus.':'Duplikat liegt im Eingangskorb. Freigabe steht noch aus.');
 }
-const naechsteAusgabe=id=>{const l=aktiv().slice().sort(ausSort),i=l.findIndex(x=>x.id===id);return l[i+1]||l.filter(x=>x.id!==id)[0]||null};
+const naechsteAusgabe=id=>{const l=offen().slice().sort(ausSort),i=l.findIndex(x=>x.id===id);return l[i+1]||l.filter(x=>x.id!==id)[0]||null};
 async function hoch(c){
   const l=inAusgabe(ausgabeId(c)),i=l.findIndex(x=>x.id===c.id);if(i<1)return;
   const a=l[i],b=l[i-1];
@@ -363,7 +363,7 @@ function karte(c){
   if(status(c)!=='beobachtung')body.append(textBadge(c));
   if(textOpen.has(c.id))body.append(textPanel(c));
   if(canWrite!==false&&status(c)!=='beobachtung'){
-    body.append(h('div',{class:'knoepfe'},aktiv().map(a=>h('button',{class:'btn',type:'button',onclick:()=>zuordnen(c,a.id)},'In Ausgabe '+a.name.replace(/\s*\d{4}$/,'')))));
+    body.append(h('div',{class:'knoepfe'},offen().map(a=>h('button',{class:'btn',type:'button',onclick:()=>zuordnen(c,a.id)},'In Ausgabe '+a.name.replace(/\s*\d{4}$/,'')))));
   }else if(status(c)==='beobachtung')body.append(h('div',{class:'muted'},'Beobachtung, kein Newsletterthema.'));
   body.append(h('div',{class:'knoepfe'},status(c)!=='beobachtung'?textToggle(c):null,h('button',{class:'btn',type:'button','aria-expanded':String(isOpen),onclick:flip},isOpen?'Weniger anzeigen':'Details'),
     canWrite===false?null:h('button',{class:'btn',type:'button',onclick:()=>duplizieren(c,'')},'Duplizieren'),
@@ -576,7 +576,7 @@ function ausgabePanel(a){
 }
 /* Duplizieren in eine andere Ausgabe (Vorauswahl: die nächste nach Versandtermin) oder in den Eingangskorb */
 function dupZeile(c,a){
-  const ziele=aktiv().filter(x=>x.id!==a.id).sort(ausSort),nx=naechsteAusgabe(a.id),k='dup.'+c.id;
+  const ziele=offen().filter(x=>x.id!==a.id).sort(ausSort),nx=naechsteAusgabe(a.id),k='dup.'+c.id;
   const sel=h('select',{id:'dup-'+c.id,'aria-label':'Ziel zum Duplizieren',onchange:e=>{drafts[k]=e.target.value}},ziele.map(x=>h('option',{value:x.id,selected:x.id===(drafts[k]||(nx&&nx.id))},x.name+(x.versanddatum?' ('+fmtD.format(new Date(x.versanddatum+'T12:00:00'))+')':''))),h('option',{value:'',selected:drafts[k]===''},'Eingangskorb'));
   return h('div',{class:'zeile'},h('label',{class:'feld',style:'margin:0;flex:1 1 200px'},'Thema duplizieren nach',sel),
     h('button',{class:'btn',type:'button',style:'align-self:flex-end',onclick:()=>duplizieren(c,drafts[k]!==undefined?drafts[k]:(nx?nx.id:''))},'Duplizieren'));
@@ -1019,6 +1019,10 @@ function wuenscheView(){
 let archiv=[],aLoaded=false,aq='',aFilter='alle',aForm=false,termForm=false;
 const aOpen=new Set(),termEdit=new Set();
 const aktiv=()=>ausgaben.filter(a=>a.status!=='versendet');
+/* Vergangene Aussendung: Versandtermin liegt vor heute. Sie wird bei Zuordnung und Duplizieren nicht mehr angeboten und steht unter „Vergangene Aussendungen“ (zugeklappt). */
+const vergangen=a=>!!a.versanddatum&&a.versanddatum<heuteBerlin();
+const offen=()=>aktiv().filter(a=>!vergangen(a));
+let vergAuf=lsGet('nl.verg')==='1';
 const wochentag=new Intl.DateTimeFormat('de-DE',{weekday:'long',timeZone:'Europe/Berlin'});
 const datTag=s=>{if(!s)return '';const d=new Date(s+'T12:00:00');return isNaN(d)?s:wochentag.format(d)+', '+fmtD.format(d)};
 /* Ausgaben nach Versanddatum aufsteigend (spätester Termin zuletzt), ohne Termin ganz am Ende */
@@ -1190,7 +1194,7 @@ function archivKarte(n){
   if(!isOpen)el.append(h('ol',{class:'meta',style:'margin:0;padding-left:20px'},ab.map(a=>h('li',{},a.ueberschrift))));
   if(isOpen){
     if(n.einleitung)el.append(h('div',{class:'tb'},h('h4',{},'Einleitung'),h('p',{style:'white-space:pre-wrap'},n.einleitung)));
-    const sel=ausgaben.length?aktiv():[];
+    const sel=ausgaben.length?offen():[];
     ab.forEach((a,i)=>{
       const wk='ue.'+n.id+'.'+i,s=h('select',{id:'ue-'+n.id+'-'+i,'aria-label':'Ausgabe wählen',onchange:e=>{drafts[wk]=e.target.value}},sel.map(x=>h('option',{value:x.id},x.name+(x.versanddatum?' ('+fmtD.format(new Date(x.versanddatum+'T12:00:00'))+')':''))));
       s.value=drafts[wk]!==undefined?drafts[wk]:(sel[0]?sel[0].id:'');
@@ -1598,8 +1602,12 @@ function render(){
           loaded&&!shown.length?h('p',{class:'leer'},items.length?'Keine Einträge in dieser Ansicht.':'Der Eingangskorb ist leer. Erfasse eine Quelle oder warte auf den nächsten Mailabruf.'):null,
           shown.map(karte))),
       h('section',{class:'rechts'},
-        aktiv().map(ausgabePanel),
-        !aktiv().length&&loaded?h('p',{class:'leer'},'Noch keine Ausgabe angelegt.'):null,
+        offen().slice().sort(ausSort).map(ausgabePanel),
+        !offen().length&&loaded?h('p',{class:'leer'},aktiv().length?'Keine kommende Ausgabe. Im Versandplan oder hier eine neue Ausgabe anlegen.':'Noch keine Ausgabe angelegt.'):null,
+        aktiv().some(vergangen)?h('div',{class:'tb'},h('div',{class:'zeile'},h('h4',{style:'margin:0'},'Vergangene Aussendungen ('+aktiv().filter(vergangen).length+')'),
+          h('button',{class:'btn','aria-expanded':String(vergAuf),type:'button',onclick:()=>{vergAuf=!vergAuf;lsSet('nl.verg',vergAuf?'1':'0');render()}},vergAuf?'Ausblenden':'Anzeigen')),
+          h('p',{class:'muted',style:'margin:6px 0 0'},'Versandtermin vorbei, noch nicht als versendet abgelegt. Themen darin bleiben erhalten.')):null,
+        vergAuf?aktiv().filter(vergangen).sort((x,y)=>(y.versanddatum||'').localeCompare(x.versanddatum||'')).map(ausgabePanel):null,
         canWrite===false?null:newIssue?h('div',{class:'formular',style:'margin:0'},terminFelder('ausg',{}),
           h('div',{class:'knoepfe'},h('button',{class:'btn primary',type:'button',onclick:neueAusgabe},'Ausgabe anlegen'),h('button',{class:'btn',type:'button',onclick:()=>{newIssue=false;render()}},'Abbrechen'))):
           h('button',{class:'btn',type:'button',style:'align-self:flex-start',onclick:()=>{newIssue=true;render()}},'Ausgabe anlegen'),

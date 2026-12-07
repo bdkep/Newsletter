@@ -241,6 +241,7 @@ function textPanel(c){
       h('div',{},'Nicht gesendet: Absender der Mail. Enthält der Text Namen oder Adressen, gehen sie mit.'),
       h('div',{class:'knoepfe'},h('button',{class:'btn primary',type:'button',onclick:()=>erzeugen(c,{z:dk('z',zielOf(c)),e:dk('e',c.ergaenzung||'')})},'Jetzt senden'),h('button',{class:'btn',type:'button',onclick:()=>{askIds.delete(c.id);render()}},'Abbrechen'))));
     else w.append(h('div',{class:'knoepfe'},h('button',{class:'btn primary',type:'button',disabled:genBusy.has(c.id)||!c.text&&!c.url,onclick:()=>{askIds.add(c.id);render()}},genBusy.has(c.id)?'Claude schreibt …':(c.tb?'Neuen Vorschlag erzeugen':(c.rueckfragen||[]).length?'Erneut vorschlagen':'Kurztext vorschlagen')),
+      c.text?h('button',{class:'btn',type:'button',title:'Titel und Text der Quelle unverändert in Überschrift und Kurztext setzen; gespeichert wird erst mit „Text speichern“',onclick:()=>{drafts[c.id+'.tu']=c.titel||'';drafts[c.id+'.tk']=c.text;render()}},'Quelltext übernehmen'):null,
       !c.text&&!c.url?h('span',{class:'muted'},'Ohne Quelltext ist kein Vorschlag möglich.'):null));
   }
   w.append(h('label',{class:'feld'},'Überschrift',tu),h('label',{class:'feld'},'Kurztext',tk,h('span',{id:'z-'+c.id,class:'zahl'+(zahlAus(n,ziel())?' aus':'')},zahlTxt(n,ziel()))),h('label',{class:'feld'},'Link-Text',tl));
@@ -589,7 +590,9 @@ const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 const aZu=new Set((lsGet('nl.azu')||'').split(',').filter(Boolean));
 let me=PERSONEN.includes(lsGet('nl.me'))?lsGet('nl.me'):'';
-const VIEWS=['chat','eingang','termine','archiv','wuensche'];
+/* Der Chat liegt im zentralen BdKEP-Chat; der Reiter „Chat“ ist ein Verweis dorthin. */
+const CHAT_URL='https://claude.ai/artifact/8HzPxR3yAmfAUUDgkRQhsU?sk=9tShCCqbyW2MV05pUjw24A';
+const VIEWS=['eingang','termine','archiv','wuensche'];
 let view=VIEWS.includes(lsGet('nl.view'))?lsGet('nl.view'):'eingang';
 let wunsch=[],wLoaded=false,wLoadError='',wFilter=lsGet('nl.wfilter')||'offen',wq='',wForm=false,wSaving=false;
 const wCard=new Set(),wHist=new Set(),wEdit=new Set(),wBusy=new Set(),wCtl={},wPr={},wPrBusy=new Set(),wPrCtl={};
@@ -1048,6 +1051,8 @@ const HTML_SKIP=new Set(['SCRIPT','STYLE','HEAD','TITLE','NOSCRIPT','IMG','SVG',
 const HTML_FUSS=/^(Abmelden|Newsletter abbestellen|Sie erhalten diese|Diese E-Mail wurde|Im Browser (ansehen|öffnen)|Impressum|Datenschutz(erklärung)?\b|BdKEP\s*[–-]\s*Bundesverband|Newsletter im Browser|Wenn diese E-Mail|Dieser Newsletter ersetzt|Fragen oder Themenvorschläge|Bundesverband der Kurier)/i;
 function htmlBloecke(d){
   const items=[];let li=0;
+  /* Newsletter ohne h2: Überschriften sind Absätze mit der Klasse headline */
+  const kopfKlasse=!d.querySelector('h2')&&!!d.querySelector('.headline');
   const flush=buf=>{
     const t=hNorm(buf.map(p=>p.t).join(''));buf.length=0;if(!t)return;
     const as=buf._a||[];
@@ -1060,15 +1065,16 @@ function htmlBloecke(d){
       const tag=n.tagName;
       if(HTML_SKIP.has(tag)){if(tag==='BR')buf.push({t:' '});continue}
       if((n.getAttribute('style')||'').replace(/\s/g,'').match(/display:none/i)||n.hasAttribute('hidden'))continue;
-      if(tag==='H2'){flush2(buf);const c=n.cloneNode(true);c.querySelectorAll('.n').forEach(x=>x.remove());items.push({k:'h2',t:hNorm(c.textContent)});continue}
+      if(tag==='H2'||(kopfKlasse&&n.classList&&n.classList.contains('headline'))){flush2(buf);const c=n.cloneNode(true);c.querySelectorAll('.n').forEach(x=>x.remove());items.push({k:'h2',t:hNorm(c.textContent)});continue}
       if(n.classList&&n.classList.contains('hl')){flush2(buf);const t=hNorm(n.textContent);if(t)items.push({k:'t',t,li:false,as:[]});continue}
       if(HTML_BLOCK.has(tag)){flush2(buf);if(tag==='LI')li++;walk(n,buf);flush2(buf);if(tag==='LI')li--;continue}
-      if(tag==='A'){buf._a=buf._a||[];buf._a.push(n)}
+      if(tag==='A'&&n.hasAttribute('href')){buf._a=buf._a||[];buf._a.push(n)}
       walk(n,buf);
     }
   };
   const flush2=buf=>flush(buf);
   const root=d.body||d.documentElement,buf=[];walk(root,buf);flush(buf);
+  if(kopfKlasse)items.forEach(i=>{if(i.k==='t'&&/^(KEP-)?Branchentermine$/i.test(i.t)){i.k='h2';i.t=i.t.replace(/^KEP-/i,'KEP-').replace(/^(KEP-)?BRANCHENTERMINE$/,(m,k)=>(k||'')+'Branchentermine')}});
   return items;
 }
 function abschnitteAusHtml(src,voll){
@@ -1092,7 +1098,7 @@ function abschnitteAusHtml(src,voll){
   if(ersteH>=0){const f=items.findIndex((i,ix)=>ix>letzteH&&i.k==='t'&&HTML_FUSS.test(i.t));if(f>=0)items=items.slice(0,f)}
   /* Schaltflächen: Block, der nur aus einem Link besteht und mit Pfeil endet oder ein Knopf ist */
   const istKnopf=i=>i.k==='t'&&i.as.length===1&&hNorm(i.as[0].textContent)===i.t&&(/[→»›]$|→$/.test(i.t)||/btn|button/i.test(i.as[0].className||'')||/background(-color)?:\s*#?[0-9a-z]/i.test(i.as[0].getAttribute('style')||''));
-  const istInhalt=i=>i.k==='t'&&!(i.as.length===1&&hNorm(i.as[0].textContent)===i.t&&/^#/.test(i.as[0].getAttribute('href')||''));
+  const istInhalt=i=>i.k==='t'&&!i.as.some(a=>/^#/.test(a.getAttribute('href')||''));
   const sek=[],vor=[];let cur=null;
   items.forEach(i=>{if(i.k==='h2'){cur={ue:i.t,b:[]};sek.push(cur)}else(cur?cur.b:vor).push(i)});
   const ueNorm=sek.map(s=>s.ue.toLowerCase());
@@ -1586,7 +1592,7 @@ function render(){
   app.append(
     h('header',{class:'kopf gutter'},h('div',{},h('div',{class:'over'},'Newsletter-Redaktion'),h('h1',{},'Themen sammeln, Ausgaben planen'),h('p',{class:'sub'},'Stand '+dat(new Date().toISOString())+' · Daten aus dem Themenspeicher')),h('img',{src:LOGO_D,alt:'BdKEP'})),
     h('div',{class:'tabs gutter',role:'group','aria-label':'Bereich'},
-      [['chat','Chat'+(cs.neu?' ('+cs.neu+' neu)':'')],['eingang','Eingangskorb'],['termine','Versandplan'+(aktiv().length?' ('+aktiv().length+')':'')],['archiv','Archiv'+(archiv.length?' ('+archiv.length+')':'')],['wuensche','Wünsche'+(ws.fuermich?' ('+ws.fuermich+' neu für dich)':ws.offen?' ('+ws.offen+' offen)':'')]].map(([k,t])=>h('button',{class:'btn'+(view===k?' on':''),type:'button','aria-pressed':String(view===k),onclick:()=>{view=k;lsSet('nl.view',k);render()}},t)),
+      [['eingang','Eingangskorb'],['termine','Versandplan'+(aktiv().length?' ('+aktiv().length+')':'')],['archiv','Archiv'+(archiv.length?' ('+archiv.length+')':'')],['wuensche','Wünsche'+(ws.fuermich?' ('+ws.fuermich+' neu für dich)':ws.offen?' ('+ws.offen+' offen)':'')]].map(([k,t])=>h('button',{class:'btn'+(view===k?' on':''),type:'button','aria-pressed':String(view===k),onclick:()=>{view=k;lsSet('nl.view',k);render()}},t)).concat([h('a',{class:'btn',href:CHAT_URL,target:'_blank',rel:'noopener noreferrer','aria-label':'Zum zentralen BdKEP-Chat (öffnet in neuem Tab)'},'Zum BdKEP-Chat ↗')]),
       h('label',{class:'person'},'Ich bin',h('select',{id:'ich-bin','aria-label':'Ich bin',onchange:e=>{me=e.target.value;lsSet('nl.me',me);render()}},h('option',{value:''},'bitte wählen'),PERSONEN.map(n=>h('option',{value:n,selected:n===me},n))))),
     h('section',{class:'kpis gutter',hidden:view==='chat'},(view==='chat'?[]:view==='wuensche'?kpW:view==='termine'?kpT():view==='archiv'?kpA():kp).map(([v,l])=>h('div',{class:'kpi'},h('div',{class:'v'},String(v)),h('div',{class:'l'},l)))),
     view==='chat'?chatMain():view==='wuensche'?wuenscheView():view==='archiv'?archivView():view==='termine'?termineView():h('main',{class:'gutter einspaltig'},

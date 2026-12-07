@@ -590,7 +590,9 @@ const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 const aZu=new Set((lsGet('nl.azu')||'').split(',').filter(Boolean));
 let me=PERSONEN.includes(lsGet('nl.me'))?lsGet('nl.me'):'';
-const VIEWS=['chat','eingang','termine','archiv','wuensche'];
+/* Der Chat liegt im zentralen BdKEP-Chat; der Reiter „Chat“ ist ein Verweis dorthin. */
+const CHAT_URL='https://claude.ai/artifact/8HzPxR3yAmfAUUDgkRQhsU?sk=9tShCCqbyW2MV05pUjw24A';
+const VIEWS=['eingang','termine','archiv','wuensche'];
 let view=VIEWS.includes(lsGet('nl.view'))?lsGet('nl.view'):'eingang';
 let wunsch=[],wLoaded=false,wLoadError='',wFilter=lsGet('nl.wfilter')||'offen',wq='',wForm=false,wSaving=false;
 const wCard=new Set(),wHist=new Set(),wEdit=new Set(),wBusy=new Set(),wCtl={},wPr={},wPrBusy=new Set(),wPrCtl={};
@@ -1590,7 +1592,7 @@ function render(){
   app.append(
     h('header',{class:'kopf gutter'},h('div',{},h('div',{class:'over'},'Newsletter-Redaktion'),h('h1',{},'Themen sammeln, Ausgaben planen'),h('p',{class:'sub'},'Stand '+dat(new Date().toISOString())+' · Daten aus dem Themenspeicher')),h('img',{src:LOGO_D,alt:'BdKEP'})),
     h('div',{class:'tabs gutter',role:'group','aria-label':'Bereich'},
-      [['chat','Chat'+(cs.neu?' ('+cs.neu+' neu)':'')],['eingang','Eingangskorb'],['termine','Versandplan'+(aktiv().length?' ('+aktiv().length+')':'')],['archiv','Archiv'+(archiv.length?' ('+archiv.length+')':'')],['wuensche','Wünsche'+(ws.fuermich?' ('+ws.fuermich+' neu für dich)':ws.offen?' ('+ws.offen+' offen)':'')]].map(([k,t])=>h('button',{class:'btn'+(view===k?' on':''),type:'button','aria-pressed':String(view===k),onclick:()=>{view=k;lsSet('nl.view',k);render()}},t)),
+      [['eingang','Eingangskorb'],['termine','Versandplan'+(aktiv().length?' ('+aktiv().length+')':'')],['archiv','Archiv'+(archiv.length?' ('+archiv.length+')':'')],['wuensche','Wünsche'+(ws.fuermich?' ('+ws.fuermich+' neu für dich)':ws.offen?' ('+ws.offen+' offen)':'')]].map(([k,t])=>h('button',{class:'btn'+(view===k?' on':''),type:'button','aria-pressed':String(view===k),onclick:()=>{view=k;lsSet('nl.view',k);render()}},t)).concat([h('a',{class:'btn',href:CHAT_URL,target:'_blank',rel:'noopener noreferrer','aria-label':'Zum zentralen BdKEP-Chat (öffnet in neuem Tab)'},'Zum BdKEP-Chat ↗')]),
       h('label',{class:'person'},'Ich bin',h('select',{id:'ich-bin','aria-label':'Ich bin',onchange:e=>{me=e.target.value;lsSet('nl.me',me);render()}},h('option',{value:''},'bitte wählen'),PERSONEN.map(n=>h('option',{value:n,selected:n===me},n))))),
     h('section',{class:'kpis gutter',hidden:view==='chat'},(view==='chat'?[]:view==='wuensche'?kpW:view==='termine'?kpT():view==='archiv'?kpA():kp).map(([v,l])=>h('div',{class:'kpi'},h('div',{class:'v'},String(v)),h('div',{class:'l'},l)))),
     view==='chat'?chatMain():view==='wuensche'?wuenscheView():view==='archiv'?archivView():view==='termine'?termineView():h('main',{class:'gutter einspaltig'},

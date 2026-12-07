@@ -1036,21 +1036,99 @@ function stilPrompt(z){
   const bsp=stilBeispiele(z);
   return STIL_KOPF+(bsp.length?'Stilvorbilder aus bereits versendeten Newslettern des Verbands (Aufbau, Ton, Satzbau, Wortwahl und Grammatik übernehmen, keine Angaben):\n'+bsp.join('\n')+'\n':STIL_BSP)+STIL_ENDE(z);
 }
-/* Abschnitte aus einem versendeten HTML-Newsletter lesen: je Überschrift (h2) ein Abschnitt aus den Absätzen, Listen und Hervorhebungen des umgebenden Blocks */
-function abschnitteAusHtml(src){
+/* Klartext aus versendetem HTML: Titel, Einleitung und je Überschrift (h2) ein Abschnitt. Mit Blöcken der Design-Vorlage (.sec) wie bisher, sonst allgemein
+   für Newsletter-HTML aus Tabellen: Text zwischen zwei h2 gehört zum ersten, ein kurzes Schlagwort direkt vor einer h2 zählt als Kategorie des folgenden Abschnitts. */
+const hNorm=s=>String(s||'').replace(/[  ]/g,' ').replace(/\s+/g,' ').trim();
+const HTML_BLOCK=new Set(['P','LI','UL','OL','TD','TH','TR','TABLE','TBODY','THEAD','DIV','H1','H2','H3','H4','H5','H6','BLOCKQUOTE','SECTION','ARTICLE','CENTER','BODY','HTML']);
+const HTML_SKIP=new Set(['SCRIPT','STYLE','HEAD','TITLE','NOSCRIPT','IMG','SVG','BR','HR']);
+const HTML_FUSS=/^(Abmelden|Newsletter abbestellen|Sie erhalten diese|Diese E-Mail wurde|Im Browser (ansehen|öffnen)|Impressum|Datenschutz(erklärung)?\b|BdKEP\s*[–-]\s*Bundesverband|Newsletter im Browser|Wenn diese E-Mail|Dieser Newsletter ersetzt)/i;
+function htmlBloecke(d){
+  const items=[];let li=0;
+  const flush=buf=>{
+    const t=hNorm(buf.map(p=>p.t).join(''));buf.length=0;if(!t)return;
+    const as=buf._a||[];
+    items.push({k:'t',t,li:li>0,as:as.slice()});as.length=0;
+  };
+  const walk=(el,buf)=>{
+    for(const n of el.childNodes){
+      if(n.nodeType===3){buf.push({t:n.nodeValue});continue}
+      if(n.nodeType!==1)continue;
+      const tag=n.tagName;
+      if(HTML_SKIP.has(tag)){if(tag==='BR')buf.push({t:' '});continue}
+      if((n.getAttribute('style')||'').replace(/\s/g,'').match(/display:none/i)||n.hasAttribute('hidden'))continue;
+      if(tag==='H2'){flush2(buf);const c=n.cloneNode(true);c.querySelectorAll('.n').forEach(x=>x.remove());items.push({k:'h2',t:hNorm(c.textContent)});continue}
+      if(n.classList&&n.classList.contains('hl')){flush2(buf);const t=hNorm(n.textContent);if(t)items.push({k:'t',t,li:false,as:[]});continue}
+      if(HTML_BLOCK.has(tag)){flush2(buf);if(tag==='LI')li++;walk(n,buf);flush2(buf);if(tag==='LI')li--;continue}
+      if(tag==='A'){buf._a=buf._a||[];buf._a.push(n)}
+      walk(n,buf);
+    }
+  };
+  const flush2=buf=>flush(buf);
+  const root=d.body||d.documentElement,buf=[];walk(root,buf);flush(buf);
+  return items;
+}
+function abschnitteAusHtml(src,voll){
   const d=new DOMParser().parseFromString(src,'text/html'),out=[];
-  d.querySelectorAll('h2').forEach(h2=>{
-    const box=h2.closest('.sec')||h2.parentElement,c=h2.cloneNode(true);c.querySelectorAll('.n').forEach(x=>x.remove());
-    const ue=c.textContent.replace(/\s+/g,' ').trim();let text='',prevLi=false,linkText='',url='';
-    box.querySelectorAll('p,li,.hl,a.btn').forEach(el=>{
-      if(el.matches('a.btn')){linkText=el.textContent.replace(/\s+/g,' ').trim();const hr=el.getAttribute('href')||'';url=/^https?:\/\//i.test(hr)?hr:'';return}
-      if(!el.matches('.hl')&&el.closest('.hl'))return;
-      const t=el.textContent.replace(/\s+/g,' ').trim();if(!t)return;
-      const li=el.matches('li');text+=(text?(li&&prevLi?'\n':'\n\n'):'')+(li?'- ':'')+t;prevLi=li;
+  if(d.querySelector('.sec h2')){
+    d.querySelectorAll('h2').forEach(h2=>{
+      const box=h2.closest('.sec')||h2.parentElement,c=h2.cloneNode(true);c.querySelectorAll('.n').forEach(x=>x.remove());
+      const ue=hNorm(c.textContent);let text='',prevLi=false,linkText='',url='';
+      box.querySelectorAll('p,li,.hl,a.btn').forEach(el=>{
+        if(el.matches('a.btn')){linkText=hNorm(el.textContent);const hr=el.getAttribute('href')||'';url=/^https?:\/\//i.test(hr)?hr:'';return}
+        if(!el.matches('.hl')&&el.closest('.hl'))return;
+        const t=hNorm(el.textContent);if(!t)return;
+        const li=el.matches('li');text+=(text?(li&&prevLi?'\n':'\n\n'):'')+(li?'- ':'')+t;prevLi=li;
+      });
+      if(ue||text)out.push({ueberschrift:ue,text,linkText,url});
     });
-    if(ue||text)out.push({ueberschrift:ue,text,linkText,url});
+    return voll?{abschnitte:out,einleitung:'',titel:hNorm((d.querySelector('h1')||d.querySelector('title')||{}).textContent)}:out;
+  }
+  let items=htmlBloecke(d);
+  const ersteH=items.findIndex(i=>i.k==='h2'),letzteH=items.map(i=>i.k).lastIndexOf('h2');
+  if(ersteH>=0){const f=items.findIndex((i,ix)=>ix>letzteH&&i.k==='t'&&HTML_FUSS.test(i.t));if(f>=0)items=items.slice(0,f)}
+  /* Schaltflächen: Block, der nur aus einem Link besteht und mit Pfeil endet oder ein Knopf ist */
+  const istKnopf=i=>i.k==='t'&&i.as.length===1&&hNorm(i.as[0].textContent)===i.t&&(/[→»›]$|→$/.test(i.t)||/btn|button/i.test(i.as[0].className||'')||/background(-color)?:\s*#?[0-9a-z]/i.test(i.as[0].getAttribute('style')||''));
+  const istInhalt=i=>i.k==='t'&&!(i.as.length===1&&hNorm(i.as[0].textContent)===i.t&&/^#/.test(i.as[0].getAttribute('href')||''));
+  const sek=[],vor=[];let cur=null;
+  items.forEach(i=>{if(i.k==='h2'){cur={ue:i.t,b:[]};sek.push(cur)}else(cur?cur.b:vor).push(i)});
+  const ueNorm=sek.map(s=>s.ue.toLowerCase());
+  const kick=b=>{const l=b[b.length-1];if(l&&!l.li&&l.t.length<=40&&!/[.!?:]$/.test(l.t)&&!istKnopf(l)&&l.as.length===0&&!ueNorm.some(u=>u.startsWith(l.t.toLowerCase()))){b.pop();return l.t}return ''};
+  const kat=[];kat.push(kick(vor));sek.forEach((s,i)=>{if(i<sek.length-1)kat.push(kick(s.b));});
+  /* kat[i] = Schlagwort vor der Überschrift i */
+  sek.forEach((s,i)=>{
+    let text='',prevLi=false,linkText='',url='',punkt=false;
+    s.b.forEach(b=>{
+      if(/^[•·▪‣–-]$/.test(b.t)){punkt=true;return}
+      if(punkt){b={...b,li:true};punkt=false}
+      if(istKnopf(b)){linkText=b.t.replace(/\s*[→»›]\s*$/,'').trim();const hr=b.as[0].getAttribute('href')||'';url=/^https?:\/\//i.test(hr)?hr:url;return}
+      if(!istInhalt(b))return;
+      text+=(text?(b.li&&prevLi?'\n':'\n\n'):'')+(b.li?'- ':'')+b.t;prevLi=b.li;
+    });
+    if(s.ue||text)out.push({ueberschrift:s.ue,text,linkText,url,kategorie:kat[i]||''});
   });
-  return out;
+  if(!voll)return out;
+  const gruss=/^(Liebe|Lieber|Sehr geehrte|Hallo|Guten)/i;
+  const einl=vor.filter(istInhalt).filter(b=>!istKnopf(b)&&(b.t.length>=60||gruss.test(b.t))).map(b=>b.t).join('\n\n');
+  return{abschnitte:out,einleitung:einl,titel:hNorm((d.querySelector('h1')||d.querySelector('title')||{}).textContent)};
+}
+
+/* Klartext aus dem HTML-Code eines Archiv-Eintrags: Abschnitte werden ersetzt, Einleitung und Titel nur ergänzt, wenn sie leer sind. `klartextAusHtml` merkt die Auswertung. */
+function klartextPatch(n,html){
+  const k=abschnitteAusHtml(html,true);if(!k.abschnitte.length)return null;
+  const p={abschnitte:k.abschnitte.map(({ueberschrift,text,linkText,url})=>({ueberschrift,text,linkText,url})),klartextAusHtml:nowIso()};
+  if(!String(n.einleitung||'').trim()&&k.einleitung)p.einleitung=k.einleitung;
+  if(!String(n.titel||'').trim()&&k.titel)p.titel=k.titel;
+  return p;
+}
+/* Vorhandene Einträge mit HTML-Code einmalig nachziehen (nur wer schreiben darf, einer nach dem anderen) */
+const klartextLaeuft=new Set();
+async function klartextNachziehen(){
+  if(!db||canWrite===false||busy)return;
+  const n=archiv.find(x=>x.html&&!x.klartextAusHtml&&!klartextLaeuft.has(x.id));if(!n)return;
+  klartextLaeuft.add(n.id);
+  const p=klartextPatch(n,n.html);
+  try{await db.doc('archiv/'+n.id).update(p||{klartextAusHtml:nowIso()});if(p)toast('Texte aus dem HTML-Code gelesen: '+(n.name||'Newsletter')+' ('+p.abschnitte.length+' Abschnitte).',5000)}catch(e){}
+  klartextNachziehen();
 }
 const abschnitteText=l=>l.map(a=>a.ueberschrift+'\n'+a.text+(a.url?'\n'+(a.linkText?a.linkText+': ':'')+a.url:'')).join('\n---\n');
 function abschnitteAusText(t){
@@ -1074,17 +1152,17 @@ function htmlLaden(n){
 function htmlFeld(n){
   const k='ah.'+n.id,t=h('textarea',{id:'ah-'+n.id,'aria-label':'Versendeter HTML-Code',style:'min-height:140px',placeholder:'HTML-Code einfügen, so wie er mit dem Newsletterprogramm versendet wurde.',oninput:e=>{drafts[k]=e.target.value}});t.value=drafts[k]||'';
   return h('div',{class:'tb'},h('h4',{},'Versendeter HTML-Code'),h('p',{class:'muted'},'Für diesen Eintrag ist noch kein HTML-Code hinterlegt.'),t,
-    h('div',{class:'knoepfe'},h('button',{class:'btn primary',type:'button',onclick:async()=>{const v=(drafts[k]||'').trim();if(!v)return toast('Bitte den HTML-Code einfügen.');if(await archivUpd(n,{html:v},'HTML-Code im Archiv gespeichert.'))delete drafts[k]}},'HTML speichern')));
+    h('div',{class:'knoepfe'},h('button',{class:'btn primary',type:'button',onclick:async()=>{const v=(drafts[k]||'').trim();if(!v)return toast('Bitte den HTML-Code einfügen.');const kp=klartextPatch(n,v);if(await archivUpd(n,{html:v,...(kp||{})},kp?'HTML-Code gespeichert, '+kp.abschnitte.length+' Abschnitte als Text gelesen.':'HTML-Code im Archiv gespeichert. Im Code sind keine Überschriften (h2) zu finden, die Texte bleiben unverändert.'))delete drafts[k]}},'HTML speichern')));
 }
 const archivUpd=(n,p,msg)=>schreiben(()=>db.doc('archiv/'+n.id).update(p),msg);
 const archivLoeschen=n=>schreiben(async()=>{await db.doc('archiv/'+n.id).delete();delIds.delete('ar-'+n.id);aOpen.delete(n.id)},'Newsletter aus dem Archiv gelöscht.');
 async function archivAnlegen(){
-  const name=(drafts['arch.name']||'').trim(),datum=drafts['arch.datum']||'',ab=abschnitteAusText(drafts['arch.text']);
+  const name=(drafts['arch.name']||'').trim(),datum=drafts['arch.datum']||'',html=(drafts['arch.html']||'').trim(),kp=html?klartextPatch({titel:drafts['arch.titel'],einleitung:''},html):null,ab=kp?kp.abschnitte:abschnitteAusText(drafts['arch.text']);
   if(!name)return toast('Bitte einen Namen eintragen, z. B. „Newsletter 30.09.2026“.');
   if(!datum)return toast('Bitte das Versanddatum angeben.');
-  if(!ab.length)return toast('Bitte mindestens einen Abschnitt eintragen: erste Zeile Überschrift, darunter der Text.');
+  if(!ab.length)return toast(html?'Im HTML-Code sind keine Überschriften (h2) zu finden. Bitte den Code prüfen oder die Abschnitte als Text eintragen.':'Bitte mindestens einen Abschnitt eintragen: erste Zeile Überschrift, darunter der Text.',6000);
   const id='i-'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
-  const ok=await schreiben(()=>db.doc('archiv/'+id).set({name,versanddatum:datum,titel:(drafts['arch.titel']||'').trim(),einleitung:'',abschnitte:ab,html:(drafts['arch.html']||'').trim(),abbinder:'',stilvorbild:false,notiz:'',quelle:'import',erfasstAm:nowIso()}),'Im Archiv abgelegt.');
+  const ok=await schreiben(()=>db.doc('archiv/'+id).set({name,versanddatum:datum,titel:(drafts['arch.titel']||'').trim()||(kp&&kp.titel)||'',einleitung:(kp&&kp.einleitung)||'',abschnitte:ab,html,abbinder:'',stilvorbild:false,notiz:'',quelle:'import',erfasstAm:nowIso(),...(kp?{klartextAusHtml:kp.klartextAusHtml}:{})}),'Im Archiv abgelegt.');
   if(ok){aForm=false;['name','datum','titel','text','html'].forEach(k=>delete drafts['arch.'+k]);render()}
 }
 /* Abschnitt als Entwurf in eine Ausgabe übernehmen: Quelle mit Text im Entwurf, nie freigegeben, mit Hinweis zur Aktualitätsprüfung */
@@ -1130,7 +1208,8 @@ function archivKarte(n){
     h('button',{class:'btn',type:'button',onclick:()=>copyText(archivText(n),'Newsletter')},'Newsletter kopieren'),
     n.html?[h('button',{class:'btn',type:'button',onclick:()=>copyText(n.html,'HTML-Code')},'HTML kopieren'),
       h('button',{class:'btn',type:'button','aria-pressed':String(htmlOpen.has(n.id)),onclick:()=>{htmlOpen.has(n.id)?htmlOpen.delete(n.id):htmlOpen.add(n.id);aOpen.add(n.id);render()}},htmlOpen.has(n.id)?'Vorschau schließen':'Versendete Fassung ansehen'),
-      h('button',{class:'btn',type:'button',onclick:()=>htmlLaden(n)},'HTML herunterladen')]:null,
+      h('button',{class:'btn',type:'button',onclick:()=>htmlLaden(n)},'HTML herunterladen'),
+      canAct?h('button',{class:'btn',type:'button',onclick:()=>{const kp=klartextPatch(n,n.html);kp?archivUpd(n,kp,'Texte neu aus dem HTML-Code gelesen ('+kp.abschnitte.length+' Abschnitte).'):toast('Im HTML-Code sind keine Überschriften (h2) zu finden.')}},'Texte neu aus HTML lesen'):null]:null,
     canAct?h('button',{class:'btn'+(n.stilvorbild?' on':''),type:'button','aria-pressed':String(!!n.stilvorbild),onclick:()=>archivUpd(n,{stilvorbild:!n.stilvorbild},n.stilvorbild?'Nicht mehr als Stilvorbild verwendet.':'Wird künftig als Stilvorbild für Textvorschläge verwendet.')},'Stilvorbild'):null,
     canAct?(delIds.has('ar-'+n.id)?[h('button',{class:'btn danger',type:'button',onclick:()=>archivLoeschen(n)},'Wirklich löschen'),h('button',{class:'btn',type:'button',onclick:()=>{delIds.delete('ar-'+n.id);render()}},'Abbrechen')]:
       h('button',{class:'btn danger',type:'button',onclick:()=>{delIds.add('ar-'+n.id);render()}},'Löschen')):null));
@@ -1212,12 +1291,12 @@ function alsVersendet(a){
   const html=(drafts['vs.'+a.id]||'').trim();
   if(!html)return toast('Bitte den versendeten HTML-Code einfügen.');
   if(!/<(html|body|table|div|p)\b/i.test(html))return toast('Das sieht nicht nach HTML-Code aus.');
-  let ab=abschnitteAusHtml(html);
+  const kl=abschnitteAusHtml(html,true);let ab=kl.abschnitte.map(({ueberschrift,text,linkText,url})=>({ueberschrift,text,linkText,url}));
   if(!ab.length&&a.gesamt&&Array.isArray(a.gesamt.abschnitte))ab=a.gesamt.abschnitte.map(x=>({ueberschrift:x.ueberschrift||'',text:x.text||'',linkText:x.linkText||'',url:x.url||''}));
   if(!ab.length)ab=inAusgabe(a.id).filter(c=>c.tb&&c.tb.freigegeben).map(c=>({ueberschrift:c.tb.ueberschrift||c.titel||'',text:c.tb.kurztext||'',linkText:c.tb.linkText||'',url:''}));
   if(!ab.length)return toast('Im HTML sind keine Überschriften (h2) zu finden und es gibt keinen Gesamttext. Bitte den Code prüfen.',6000);
   return schreiben(async()=>{
-    await db.doc('archiv/v-'+a.id).set({name:a.name,versanddatum:a.versanddatum||heuteBerlin(),titel:'',einleitung:(a.gesamt&&a.gesamt.intro)||'',abschnitte:ab,html,abbinder:'',stilvorbild:false,notiz:a.notiz||'',termine:Array.isArray(a.termine)?a.termine:[],quelle:'ausgabe',ausgabeId:a.id,erfasstAm:nowIso()});
+    await db.doc('archiv/v-'+a.id).set({name:a.name,versanddatum:a.versanddatum||heuteBerlin(),titel:'',einleitung:(a.gesamt&&a.gesamt.intro)||kl.einleitung||'',abschnitte:ab,html,klartextAusHtml:nowIso(),abbinder:'',stilvorbild:false,notiz:a.notiz||'',termine:Array.isArray(a.termine)?a.termine:[],quelle:'ausgabe',ausgabeId:a.id,erfasstAm:nowIso()});
     await db.doc('ausgaben/'+a.id).update({status:'versendet',versendetAm:nowIso()});
     delIds.delete('v-'+a.id);delete drafts['vs.'+a.id];
   },'Im Archiv abgelegt. Die Ausgabe ist aus dem Versandplan genommen.');
@@ -1544,7 +1623,7 @@ render();
     db.collection('aenderungen').onSnapshot(s=>{aend=s.docs.map(d=>({id:d.id,...d.data()}));render()},()=>{});
     db.collection('besuche').onSnapshot(s=>{besuche={};s.docs.forEach(d=>{besuche[d.id]=d.data()});render()},()=>{});
     db.collection('ausgaben').onSnapshot(s=>{ausgaben=s.docs.map(d=>({id:d.id,...d.data()})).sort(ausSort);render()},()=>{});
-    db.collection('archiv').onSnapshot(s=>{archiv=s.docs.map(d=>({id:d.id,...d.data()}));aLoaded=true;render()},()=>{aLoaded=true;toast('Archiv nicht ladbar.')});
+    db.collection('archiv').onSnapshot(s=>{archiv=s.docs.map(d=>({id:d.id,...d.data()}));aLoaded=true;render();klartextNachziehen()},()=>{aLoaded=true;toast('Archiv nicht ladbar.')});
   }catch(e){loaded=true;render()}
 })();
 </script>

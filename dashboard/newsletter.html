@@ -1049,6 +1049,8 @@ const HTML_SKIP=new Set(['SCRIPT','STYLE','HEAD','TITLE','NOSCRIPT','IMG','SVG',
 const HTML_FUSS=/^(Abmelden|Newsletter abbestellen|Sie erhalten diese|Diese E-Mail wurde|Im Browser (ansehen|öffnen)|Impressum|Datenschutz(erklärung)?\b|BdKEP\s*[–-]\s*Bundesverband|Newsletter im Browser|Wenn diese E-Mail|Dieser Newsletter ersetzt|Fragen oder Themenvorschläge|Bundesverband der Kurier)/i;
 function htmlBloecke(d){
   const items=[];let li=0;
+  /* Newsletter ohne h2: Überschriften sind Absätze mit der Klasse headline */
+  const kopfKlasse=!d.querySelector('h2')&&!!d.querySelector('.headline');
   const flush=buf=>{
     const t=hNorm(buf.map(p=>p.t).join(''));buf.length=0;if(!t)return;
     const as=buf._a||[];
@@ -1061,15 +1063,16 @@ function htmlBloecke(d){
       const tag=n.tagName;
       if(HTML_SKIP.has(tag)){if(tag==='BR')buf.push({t:' '});continue}
       if((n.getAttribute('style')||'').replace(/\s/g,'').match(/display:none/i)||n.hasAttribute('hidden'))continue;
-      if(tag==='H2'){flush2(buf);const c=n.cloneNode(true);c.querySelectorAll('.n').forEach(x=>x.remove());items.push({k:'h2',t:hNorm(c.textContent)});continue}
+      if(tag==='H2'||(kopfKlasse&&n.classList&&n.classList.contains('headline'))){flush2(buf);const c=n.cloneNode(true);c.querySelectorAll('.n').forEach(x=>x.remove());items.push({k:'h2',t:hNorm(c.textContent)});continue}
       if(n.classList&&n.classList.contains('hl')){flush2(buf);const t=hNorm(n.textContent);if(t)items.push({k:'t',t,li:false,as:[]});continue}
       if(HTML_BLOCK.has(tag)){flush2(buf);if(tag==='LI')li++;walk(n,buf);flush2(buf);if(tag==='LI')li--;continue}
-      if(tag==='A'){buf._a=buf._a||[];buf._a.push(n)}
+      if(tag==='A'&&n.hasAttribute('href')){buf._a=buf._a||[];buf._a.push(n)}
       walk(n,buf);
     }
   };
   const flush2=buf=>flush(buf);
   const root=d.body||d.documentElement,buf=[];walk(root,buf);flush(buf);
+  if(kopfKlasse)items.forEach(i=>{if(i.k==='t'&&/^(KEP-)?Branchentermine$/i.test(i.t)){i.k='h2';i.t=i.t.replace(/^KEP-/i,'KEP-').replace(/^(KEP-)?BRANCHENTERMINE$/,(m,k)=>(k||'')+'Branchentermine')}});
   return items;
 }
 function abschnitteAusHtml(src,voll){
@@ -1093,7 +1096,7 @@ function abschnitteAusHtml(src,voll){
   if(ersteH>=0){const f=items.findIndex((i,ix)=>ix>letzteH&&i.k==='t'&&HTML_FUSS.test(i.t));if(f>=0)items=items.slice(0,f)}
   /* Schaltflächen: Block, der nur aus einem Link besteht und mit Pfeil endet oder ein Knopf ist */
   const istKnopf=i=>i.k==='t'&&i.as.length===1&&hNorm(i.as[0].textContent)===i.t&&(/[→»›]$|→$/.test(i.t)||/btn|button/i.test(i.as[0].className||'')||/background(-color)?:\s*#?[0-9a-z]/i.test(i.as[0].getAttribute('style')||''));
-  const istInhalt=i=>i.k==='t'&&!(i.as.length===1&&hNorm(i.as[0].textContent)===i.t&&/^#/.test(i.as[0].getAttribute('href')||''));
+  const istInhalt=i=>i.k==='t'&&!i.as.some(a=>/^#/.test(a.getAttribute('href')||''));
   const sek=[],vor=[];let cur=null;
   items.forEach(i=>{if(i.k==='h2'){cur={ue:i.t,b:[]};sek.push(cur)}else(cur?cur.b:vor).push(i)});
   const ueNorm=sek.map(s=>s.ue.toLowerCase());

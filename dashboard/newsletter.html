@@ -241,6 +241,7 @@ function textPanel(c){
       h('div',{},'Nicht gesendet: Absender der Mail. Enthält der Text Namen oder Adressen, gehen sie mit.'),
       h('div',{class:'knoepfe'},h('button',{class:'btn primary',type:'button',onclick:()=>erzeugen(c,{z:dk('z',zielOf(c)),e:dk('e',c.ergaenzung||'')})},'Jetzt senden'),h('button',{class:'btn',type:'button',onclick:()=>{askIds.delete(c.id);render()}},'Abbrechen'))));
     else w.append(h('div',{class:'knoepfe'},h('button',{class:'btn primary',type:'button',disabled:genBusy.has(c.id)||!c.text&&!c.url,onclick:()=>{askIds.add(c.id);render()}},genBusy.has(c.id)?'Claude schreibt …':(c.tb?'Neuen Vorschlag erzeugen':(c.rueckfragen||[]).length?'Erneut vorschlagen':'Kurztext vorschlagen')),
+      c.text?h('button',{class:'btn',type:'button',title:'Titel und Text der Quelle unverändert in Überschrift und Kurztext setzen; gespeichert wird erst mit „Text speichern“',onclick:()=>{drafts[c.id+'.tu']=c.titel||'';drafts[c.id+'.tk']=c.text;render()}},'Quelltext übernehmen'):null,
       !c.text&&!c.url?h('span',{class:'muted'},'Ohne Quelltext ist kein Vorschlag möglich.'):null));
   }
   w.append(h('label',{class:'feld'},'Überschrift',tu),h('label',{class:'feld'},'Kurztext',tk,h('span',{id:'z-'+c.id,class:'zahl'+(zahlAus(n,ziel())?' aus':'')},zahlTxt(n,ziel()))),h('label',{class:'feld'},'Link-Text',tl));
